@@ -1,0 +1,16 @@
+# Environment variables
+.env
+
+# Go binaries
+/armed
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binaries
+*.test
+
+# Output of the go coverage tool
+*.out
