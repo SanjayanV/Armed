@@ -67,10 +67,19 @@ func SignupHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Insert new user into DB
-	_, err = db.DB.Exec("INSERT INTO users (username, password) VALUES (?, ?)", req.Username, hashedPassword)
+	result, err := db.DB.Exec("INSERT INTO users (username, password) VALUES (?, ?)", req.Username, hashedPassword)
 	if err != nil {
 		http.Error(w, "Failed to create user", http.StatusInternalServerError)
 		return
+	}
+
+	userId, err := result.LastInsertId()
+	if err == nil {
+		// Create session
+		token, err := utils.CreateSession(int(userId), r.RemoteAddr, r.UserAgent())
+		if err == nil {
+			utils.SetSessionCookie(w, token)
+		}
 	}
 	
 	w.WriteHeader(http.StatusCreated)

@@ -38,8 +38,9 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var id int
 	var hashedPassword string
-	err := db.DB.QueryRow("SELECT password FROM users WHERE username = ?", req.Username).Scan(&hashedPassword)
+	err := db.DB.QueryRow("SELECT id, password FROM users WHERE username = ?", req.Username).Scan(&id, &hashedPassword)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			// User not found in DB
@@ -65,6 +66,11 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Login successful
+	token, err := utils.CreateSession(id, r.RemoteAddr, r.UserAgent())
+	if err == nil {
+		utils.SetSessionCookie(w, token)
+	}
+
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprintf(w, "Login successful! Welcome back, %s.", req.Username)
 }
