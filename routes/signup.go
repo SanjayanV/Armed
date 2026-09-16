@@ -76,9 +76,9 @@ func SignupHandler(w http.ResponseWriter, r *http.Request) {
 	userId, err := result.LastInsertId()
 	if err == nil {
 		// Create session
-		token, err := utils.CreateSession(int(userId), r.RemoteAddr, r.UserAgent())
+		accessToken, refreshToken, err := utils.CreateTokens(int(userId), r.RemoteAddr, r.UserAgent())
 		if err == nil {
-			utils.SetSessionCookie(w, token)
+			utils.SetTokenCookies(w, accessToken, refreshToken)
 		}
 	}
 	

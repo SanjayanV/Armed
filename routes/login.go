@@ -66,11 +66,11 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Login successful
-	token, err := utils.CreateSession(id, r.RemoteAddr, r.UserAgent())
+	accessToken, refreshToken, err := utils.CreateTokens(id, r.RemoteAddr, r.UserAgent())
 	if err == nil {
-		utils.SetSessionCookie(w, token)
+		utils.SetTokenCookies(w, accessToken, refreshToken)
 	}
 
 	w.WriteHeader(http.StatusOK)
-	fmt.Fprintf(w, "Login successful! Welcome back, %s.", req.Username)
+	fmt.Fprintf(w, "Login successful! Welcome back, %s", req.Username)
 }
