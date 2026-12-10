@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"armed/db"
 	"armed/utils"
@@ -23,7 +24,7 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 
 	var req LoginRequest
 
-	if r.Header.Get("Content-Type") == "application/json" {
+	if strings.Contains(r.Header.Get("Content-Type"), "application/json") {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid request body", http.StatusBadRequest)
 			return
@@ -33,6 +34,8 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 		req.Password = r.FormValue("password")
 	}
 
+	req.Username = strings.TrimSpace(req.Username)
+
 	if req.Username == "" || req.Password == "" {
 		http.Error(w, "Username and password are required", http.StatusBadRequest)
 		return
@@ -40,14 +43,25 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 
 	var id int
 	var hashedPassword string
-	err := db.DB.QueryRow("SELECT id, password FROM users WHERE username = ?", req.Username).Scan(&id, &hashedPassword)
+	var role string
+	var status string
+	var isAdmin bool
+
+	err := db.DB.QueryRow(
+		"SELECT id, password, role, status, is_admin FROM users WHERE username = ?",
+		req.Username,
+	).Scan(&id, &hashedPassword, &role, &status, &isAdmin)
+
 	if err != nil {
 		if err == sql.ErrNoRows {
-			// User not found in DB
-			http.Error(w, "User not found, please sign up", http.StatusNotFound)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"success": false,
+				"error":   "User not found. Please submit a sign up request.",
+			})
 			return
 		}
-		// Some other DB error
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
@@ -60,17 +74,73 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !match {
-		// Wrong password
-		http.Error(w, "Invalid credentials", http.StatusUnauthorized)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": false,
+			"error":   "Invalid username or password.",
+		})
 		return
 	}
 
-	// Login successful
-	accessToken, refreshToken, err := utils.CreateTokens(id, r.RemoteAddr, r.UserAgent())
-	if err == nil {
-		utils.SetTokenCookies(w, accessToken, refreshToken)
+	// Check user approval status (admins bypass approval)
+	if !isAdmin && role != "admin" {
+		if status == "pending" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"success": false,
+				"error":   "Your account is pending administrator approval. Please wait for an admin to review and approve your registration.",
+				"status":  "pending",
+				"role":    role,
+			})
+			return
+		}
+
+		if status == "rejected" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"success": false,
+				"error":   "Your registration request was rejected by an administrator. Please contact system admin.",
+				"status":  "rejected",
+			})
+			return
+		}
+
+		if status != "approved" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"success": false,
+				"error":   fmt.Sprintf("Account status '%s' is not authorized to log in.", status),
+				"status":  status,
+			})
+			return
+		}
 	}
 
+	// Login successful - generate tokens bound to IP & device fingerprint
+	accessToken, refreshToken, err := utils.CreateTokens(id, r)
+	if err != nil {
+		http.Error(w, "Failed to create session", http.StatusInternalServerError)
+		return
+	}
+	utils.SetTokenCookies(w, accessToken, refreshToken)
+
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	fmt.Fprintf(w, "Login successful! Welcome back, %s", req.Username)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success":  true,
+		"message":  fmt.Sprintf("Login successful! Welcome back, %s", req.Username),
+		"role":     role,
+		"is_admin": isAdmin,
+		"user": map[string]interface{}{
+			"id":       id,
+			"username": req.Username,
+			"role":     role,
+			"is_admin": isAdmin,
+			"status":   status,
+		},
+	})
 }

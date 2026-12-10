@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"unicode"
 
 	"armed/db"
@@ -14,6 +15,7 @@ import (
 type SignupRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	Role     string `json:"role"`
 }
 
 func SignupHandler(w http.ResponseWriter, r *http.Request) {
@@ -25,7 +27,7 @@ func SignupHandler(w http.ResponseWriter, r *http.Request) {
 	var req SignupRequest
 
 	// Try parsing as JSON first, fallback to FormValue
-	if r.Header.Get("Content-Type") == "application/json" {
+	if strings.Contains(r.Header.Get("Content-Type"), "application/json") {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid request body", http.StatusBadRequest)
 			return
@@ -33,10 +35,20 @@ func SignupHandler(w http.ResponseWriter, r *http.Request) {
 	} else {
 		req.Username = r.FormValue("username")
 		req.Password = r.FormValue("password")
+		req.Role = r.FormValue("role")
 	}
+
+	req.Username = strings.TrimSpace(req.Username)
+	req.Role = strings.ToLower(strings.TrimSpace(req.Role))
 
 	if req.Username == "" || req.Password == "" {
 		http.Error(w, "Username and password are required", http.StatusBadRequest)
+		return
+	}
+
+	// Validate role
+	if req.Role != "security" && req.Role != "devops" && req.Role != "cloud" {
+		http.Error(w, "Role is required and must be one of: security, devops, cloud", http.StatusBadRequest)
 		return
 	}
 
@@ -66,24 +78,24 @@ func SignupHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Insert new user into DB
-	result, err := db.DB.Exec("INSERT INTO users (username, password) VALUES (?, ?)", req.Username, hashedPassword)
+	// Insert new user into DB with pending status and assigned role
+	_, err = db.DB.Exec(
+		"INSERT INTO users (username, password, role, status, is_admin) VALUES (?, ?, ?, 'pending', FALSE)",
+		req.Username, hashedPassword, req.Role,
+	)
 	if err != nil {
-		http.Error(w, "Failed to create user", http.StatusInternalServerError)
+		http.Error(w, "Failed to create user signup request", http.StatusInternalServerError)
 		return
 	}
 
-	userId, err := result.LastInsertId()
-	if err == nil {
-		// Create session
-		accessToken, refreshToken, err := utils.CreateTokens(int(userId), r.RemoteAddr, r.UserAgent())
-		if err == nil {
-			utils.SetTokenCookies(w, accessToken, refreshToken)
-		}
-	}
-	
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	fmt.Fprintf(w, "Signup successful for user: %s", req.Username)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"message": fmt.Sprintf("Signup request for '%s' submitted successfully. Your account is pending administrator approval before you can access the %s dashboard.", req.Username, req.Role),
+		"role":    req.Role,
+		"status":  "pending",
+	})
 }
 
 func validatePassword(password string) error {

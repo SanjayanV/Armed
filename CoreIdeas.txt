@@ -1,0 +1,4 @@
+Treat authentication as : is this token valid but does this session still look like the person we authenticated.
+
+Existing system:
+    1. Nobody verifies every request after sucessful login
