@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -12,7 +11,6 @@ import (
 	"armed/db"
 	"armed/middleware"
 	"armed/routes"
-	"armed/utils"
 
 	"github.com/joho/godotenv"
 )
@@ -24,8 +22,6 @@ func main() {
 
 	db.InitDB()
 	defer db.DB.Close()
-
-	seedInitialAdmin()
 
 	// Protected user profile endpoint
 	http.HandleFunc("/api/me", middleware.RequireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -74,30 +70,5 @@ func main() {
 	log.Printf("Armed IAM API listening on %s", addr)
 	if err := http.ListenAndServe(addr, nil); err != nil {
 		log.Fatal(err)
-	}
-}
-
-func seedInitialAdmin() {
-	adminUser := os.Getenv("ADMIN_USERNAME")
-	adminPass := os.Getenv("ADMIN_PASSWORD")
-	if adminUser == "" || adminPass == "" {
-		return
-	}
-
-	var adminId int
-	err := db.DB.QueryRow("SELECT id FROM users WHERE username = ?", adminUser).Scan(&adminId)
-	if err == sql.ErrNoRows {
-		hashedPw, err := utils.HashPassword(adminPass)
-		if err == nil {
-			_, err = db.DB.Exec(
-				"INSERT INTO users (username, password, role, status, is_admin) VALUES (?, ?, 'admin', 'approved', TRUE)",
-				adminUser, hashedPw,
-			)
-			if err == nil {
-				log.Printf("Seeded initial admin account: username='%s'", adminUser)
-			}
-		}
-	} else if err == nil {
-		db.DB.Exec("UPDATE users SET is_admin = TRUE, status = 'approved', role = 'admin' WHERE id = ?", adminId)
 	}
 }
